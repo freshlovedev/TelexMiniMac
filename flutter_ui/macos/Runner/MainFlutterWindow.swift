@@ -1,6 +1,146 @@
 import Cocoa
 import FlutterMacOS
 import ServiceManagement
+import Carbon
+
+private func telexMiniCurrentInputMode() -> Bool? {
+  guard let source = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
+        let pointer = TISGetInputSourceProperty(source, kTISPropertyInputSourceID),
+        let id = Unmanaged<CFTypeRef>.fromOpaque(pointer).takeUnretainedValue() as? String
+  else { return nil }
+  switch id {
+  case "com.telexmini.inputmethod.vietnamese.vi": return true
+  case "com.telexmini.inputmethod.vietnamese.en": return false
+  default: return nil
+  }
+}
+
+private func telexMiniSelectInputMode(_ vietnameseEnabled: Bool) -> Bool {
+  let target = vietnameseEnabled
+    ? "com.telexmini.inputmethod.vietnamese.vi"
+    : "com.telexmini.inputmethod.vietnamese.en"
+  let sources = TISCreateInputSourceList(nil, true)?.takeRetainedValue() as? [TISInputSource] ?? []
+  for source in sources {
+    guard let pointer = TISGetInputSourceProperty(source, kTISPropertyInputSourceID),
+          (Unmanaged<CFTypeRef>.fromOpaque(pointer).takeUnretainedValue() as? String) == target
+    else { continue }
+    let enableStatus = TISEnableInputSource(source)
+    guard enableStatus == noErr else { return false }
+    return TISSelectInputSource(source) == noErr
+  }
+  return false
+}
+
+private func telexMiniInputSourceIsRegistered() -> Bool {
+  let sources = TISCreateInputSourceList(nil, true)?.takeRetainedValue() as? [TISInputSource] ?? []
+  return sources.contains { source in
+    let bundleID = TISGetInputSourceProperty(source, kTISPropertyBundleID)
+      .map { Unmanaged<CFTypeRef>.fromOpaque($0).takeUnretainedValue() as? String ?? "" } ?? ""
+    let sourceID = TISGetInputSourceProperty(source, kTISPropertyInputSourceID)
+      .map { Unmanaged<CFTypeRef>.fromOpaque($0).takeUnretainedValue() as? String ?? "" } ?? ""
+    return bundleID == "com.telexmini.inputmethod.vietnamese" ||
+      sourceID == "com.telexmini.inputmethod.vietnamese" ||
+      sourceID == "com.telexmini.inputmethod.vietnamese.vi"
+  }
+}
+
+private func installAndRegisterTelexMiniInputSource() {
+  let fileManager = FileManager.default
+  let embedded = Bundle.main.bundleURL
+    .appendingPathComponent("Contents/Library/Input Methods/TelexMini.app", isDirectory: true)
+  let home = fileManager.homeDirectoryForCurrentUser
+  let inputMethods = home.appendingPathComponent("Library/Input Methods", isDirectory: true)
+  let installed = inputMethods.appendingPathComponent("TelexMini.app", isDirectory: true)
+  // Keep backup and staging bundles outside ~/Library/Input Methods.
+  // macOS can index additional .app bundles in that directory as duplicate
+  // input sources with the same bundle identifier.
+  let installWork = home.appendingPathComponent(
+    "Library/Application Support/TelexMini/InputMethodInstall", isDirectory: true)
+  let staged = installWork.appendingPathComponent("TelexMini.staging.app", isDirectory: true)
+  let backup = installWork.appendingPathComponent("TelexMini.previous.app", isDirectory: true)
+
+  do {
+    guard let embeddedBundle = Bundle(url: embedded),
+          embeddedBundle.bundleIdentifier == "com.telexmini.inputmethod.vietnamese" else {
+      NSLog("TelexMini: embedded InputMethodKit bundle is missing or invalid at %@", embedded.path)
+      return
+    }
+    let embeddedExecutable = embedded.appendingPathComponent("Contents/MacOS/TelexMiniInput")
+    let installedExecutable = installed.appendingPathComponent("Contents/MacOS/TelexMiniInput")
+    guard fileManager.isExecutableFile(atPath: embeddedExecutable.path) else {
+      NSLog("TelexMini: embedded input engine executable is missing")
+      return
+    }
+
+    try fileManager.createDirectory(at: inputMethods, withIntermediateDirectories: true)
+    try fileManager.createDirectory(at: installWork, withIntermediateDirectories: true)
+    let embeddedInfo = embedded.appendingPathComponent("Contents/Info.plist")
+    let installedInfo = installed.appendingPathComponent("Contents/Info.plist")
+    let embeddedLexicon = embedded.appendingPathComponent("Contents/Resources/english-core.txt")
+    let installedLexicon = installed.appendingPathComponent("Contents/Resources/english-core.txt")
+    let embeddedIcon = embedded.appendingPathComponent("Contents/Resources/TelexMini.icns")
+    let installedIcon = installed.appendingPathComponent("Contents/Resources/TelexMini.icns")
+    let sameEngine: Bool
+    if fileManager.fileExists(atPath: installedExecutable.path),
+       let sourceData = try? Data(contentsOf: embeddedExecutable),
+       let installedData = try? Data(contentsOf: installedExecutable),
+       let sourceInfo = try? Data(contentsOf: embeddedInfo),
+       let installedInfoData = try? Data(contentsOf: installedInfo),
+       let sourceLexicon = try? Data(contentsOf: embeddedLexicon),
+       let installedLexiconData = try? Data(contentsOf: installedLexicon),
+       let sourceIcon = try? Data(contentsOf: embeddedIcon),
+       let installedIconData = try? Data(contentsOf: installedIcon) {
+      sameEngine = sourceData == installedData &&
+        sourceInfo == installedInfoData &&
+        sourceLexicon == installedLexiconData &&
+        sourceIcon == installedIconData
+    } else {
+      sameEngine = false
+    }
+
+    if !sameEngine {
+      if fileManager.fileExists(atPath: staged.path) {
+        try fileManager.removeItem(at: staged)
+      }
+      try fileManager.copyItem(at: embedded, to: staged)
+      if fileManager.fileExists(atPath: backup.path) {
+        try fileManager.removeItem(at: backup)
+      }
+      if fileManager.fileExists(atPath: installed.path) {
+        try fileManager.moveItem(at: installed, to: backup)
+      }
+      do {
+        try fileManager.moveItem(at: staged, to: installed)
+      } catch {
+        if fileManager.fileExists(atPath: backup.path) &&
+           !fileManager.fileExists(atPath: installed.path) {
+          try? fileManager.moveItem(at: backup, to: installed)
+        }
+        throw error
+      }
+    }
+
+    let status = TISRegisterInputSource(installed as CFURL)
+    guard status == noErr else {
+      NSLog("TelexMini InputMethodKit registration failed: %d", status)
+      return
+    }
+
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+      if telexMiniInputSourceIsRegistered() {
+        NSLog("TelexMini InputMethodKit source is present in TIS (updated: %@)",
+              sameEngine ? "no" : "yes")
+        if fileManager.fileExists(atPath: backup.path) {
+          try? fileManager.removeItem(at: backup)
+        }
+      } else {
+        NSLog("TelexMini: macOS accepted registration (%d), but this new input-source ID is not visible in the current login session. Sign out of macOS and sign back in, then add TelexMini Vietnamese in Keyboard > Text Input > Edit.", status)
+      }
+    }
+  } catch {
+    NSLog("TelexMini: unable to install/register the embedded input engine: %@", error.localizedDescription)
+  }
+}
 
 class MainFlutterWindow: NSWindow {
   private let suite = UserDefaults(suiteName: "com.telexmini.mac") ?? .standard
@@ -8,6 +148,7 @@ class MainFlutterWindow: NSWindow {
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
     self.contentViewController = flutterViewController
+    self.title = "TelexMini"
     self.setContentSize(NSSize(width: 1080, height: 680))
     self.minSize = NSSize(width: 960, height: 680)
     self.center()
@@ -16,6 +157,7 @@ class MainFlutterWindow: NSWindow {
     registerTelexMiniBridge(with: flutterViewController)
 
     super.awakeFromNib()
+    installAndRegisterTelexMiniInputSource()
   }
 
   private func registerTelexMiniBridge(with controller: FlutterViewController) {
@@ -32,15 +174,24 @@ class MainFlutterWindow: NSWindow {
         switch call.method {
         case "getStatus":
           result([
-            "vietnameseEnabled": self.suite.object(forKey: "vietnameseEnabled") as? Bool ?? true,
+            "vietnameseEnabled": telexMiniCurrentInputMode()
+              ?? (self.suite.object(forKey: "vietnameseEnabled") as? Bool ?? true),
             "automaticMode": true,
             "languagePriority": self.suite.string(forKey: "languagePriority") ?? "Balanced",
-            "autoStart": self.loginItemEnabled
+            "autoStart": self.loginItemEnabled,
+            "inputSourceRegistered": telexMiniInputSourceIsRegistered()
           ])
         case "setMode":
           guard let args = call.arguments as? [String: Any],
                 let enabled = args["vietnameseEnabled"] as? Bool else {
             result(FlutterError(code: "BAD_ARGUMENT", message: "Missing Vietnamese mode state.", details: nil))
+            return
+          }
+          guard telexMiniSelectInputMode(enabled) else {
+            result(FlutterError(
+              code: "INPUT_MODE_UNAVAILABLE",
+              message: "macOS has not registered the selected TelexMini V/E input mode.",
+              details: nil))
             return
           }
           self.suite.set(enabled, forKey: "vietnameseEnabled")
@@ -161,6 +312,8 @@ class MainFlutterWindow: NSWindow {
         suite.set(value, forKey: key)
       }
     }
+    // Saving unrelated preferences must never switch the active macOS
+    // keyboard source. Only the explicit V/E action selects another TIS mode.
     let stringKeys = ["inputMethod", "languagePriority", "excludedApps"]
     for key in stringKeys {
       if let value = values[key] as? String {

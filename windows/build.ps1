@@ -10,9 +10,9 @@ if (-not (Test-Path -LiteralPath $compiler)) {
     $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe'
 }
 $wpf = Join-Path (Split-Path $compiler) 'WPF'
-$iconSource = Join-Path $PSScriptRoot 'Resources\TelexMini-Icon-Teal.png'
+$iconSource = Join-Path $PSScriptRoot 'Resources\TelexMini-Brand-Master.png'
 if (-not (Test-Path -LiteralPath $iconSource)) {
-    $iconSource = Join-Path $PSScriptRoot '..\Resources\TelexMini-Icon-Teal.png'
+    $iconSource = Join-Path $PSScriptRoot '..\Resources\TelexMini-Brand-Master.png'
 }
 $iconPath = Join-Path $env:TEMP ('TelexMini-AppIcon-' + [Guid]::NewGuid().ToString('N') + '.ico')
 if (-not (Test-Path -LiteralPath $iconSource)) { throw 'Missing TelexMini app icon source.' }

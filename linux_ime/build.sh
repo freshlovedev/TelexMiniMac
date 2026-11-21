@@ -11,6 +11,14 @@ c++ -std=c++20 -O2 -Wall -Wextra -Werror \
 "$BUILD/telexmini-core-tests" \
   "$ROOT/Tests/telex-corpus.tsv" "$ROOT/Resources/english-core.txt"
 
+# Direct-commit output must reproduce the same Vietnamese text at every key
+# without ever depending on a marked (underlined) preedit buffer.
+c++ -std=c++20 -O2 -Wall -Wextra -Werror \
+  -I"$ROOT/native_core" "$ROOT/native_core/core.cpp" \
+  "$ROOT/native_core/c_api.cpp" "$ROOT/linux_ime/fcitx5/test_direct_edit.cpp" \
+  -o "$BUILD/telexmini-direct-commit-tests"
+"$BUILD/telexmini-direct-commit-tests" "$ROOT/Resources/english-core.txt"
+
 # Both adapters are optional: distribution packages may install just one.
 if [[ "${1:-all}" == "ibus" || "${1:-all}" == "all" ]]; then
   if ! pkg-config --exists ibus-1.0; then

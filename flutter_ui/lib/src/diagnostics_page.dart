@@ -312,6 +312,44 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (c.inputSourceRegistered != null)
+              SurfaceCard(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      c.inputSourceRegistered! ? Icons.check_circle_rounded : Icons.info_outline_rounded,
+                      color: c.inputSourceRegistered! ? teal : Colors.orange,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            c.inputSourceRegistered!
+                                ? c.t('macOS đã nhận bộ gõ TelexMini', 'macOS has registered TelexMini')
+                                : c.t('macOS chưa đăng ký bộ gõ TelexMini', 'TelexMini is not registered with macOS'),
+                            style: const TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                          const SizedBox(height: 5),
+                          Text(
+                            c.inputSourceRegistered!
+                                ? c.t(
+                                    'Nguồn nhập đã có trong TIS. Nếu chưa bật, vào Cài đặt hệ thống → Bàn phím → Nhập liệu văn bản → Sửa → + để thêm TelexMini Vietnamese.',
+                                    'The input source is registered. If it is not enabled, open System Settings → Keyboard → Text Input → Edit → + and add TelexMini Vietnamese.',
+                                  )
+                                : c.t(
+                                    'TelexMini đã được cài nhưng macOS chưa liệt kê nguồn nhập. Khi cài lần đầu, hãy đăng xuất rồi đăng nhập lại một lần. Nếu vẫn không xuất hiện, đây là lỗi đăng ký cần chẩn đoán; khởi động lại nhiều lần sẽ không giúp.',
+                                    'TelexMini is installed, but macOS does not list its input source. On first installation, sign out and back in once. If it remains absent, registration needs diagnosis; repeated restarts will not help.',
+                                  ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             SurfaceCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,

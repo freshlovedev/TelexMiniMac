@@ -7,6 +7,7 @@
 
 #include <string.h>
 #include <errno.h>
+#include <unistd.h>
 #include <glib/gstdio.h>
 
 #include "flutter/generated_plugin_registrant.h"
@@ -109,7 +110,189 @@ static gboolean telexmini_valid_word(const gchar* word) {
   return TRUE;
 }
 
+// User-only Linux input-source onboarding. Never invokes sudo or changes
+// the active keyboard. Setup script is located relative to this executable.
+static gchar* telexmini_packaged_root() {
+  g_autofree gchar* binary = g_file_read_link("/proc/self/exe", NULL);
+  if (binary == NULL) return NULL;
+  g_autofree gchar* appdir = g_path_get_dirname(binary);
+  g_autofree gchar* linuxdir = g_path_get_dirname(appdir);
+  g_autofree gchar* builddir = g_path_get_dirname(linuxdir);
+  gchar* root = g_path_get_dirname(builddir);
+  g_autofree gchar* script = g_build_filename(root, "tools", "install-linux-user.sh", NULL);
+  if (!g_file_test(script, G_FILE_TEST_IS_REGULAR)) {
+    g_free(root);
+    return NULL;
+  }
+  return root;
+}
+
+// GNOME Wayland can still report XMODIFIERS=@im=ibus while a running Fcitx5
+// owns BOTH org.fcitx.Fcitx5 and org.freedesktop.IBus on the session bus.
+// Discover the actual active service, not the desktop name or installed tools.
+static gboolean telexmini_bus_service_active(const gchar* service) {
+  g_autoptr(GDBusConnection) bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL);
+  if (bus == NULL) return FALSE;
+  g_autoptr(GVariant) reply = g_dbus_connection_call_sync(
+      bus, "org.freedesktop.DBus", "/org/freedesktop/DBus",
+      "org.freedesktop.DBus", "NameHasOwner", g_variant_new("(s)", service),
+      G_VARIANT_TYPE("(b)"), G_DBUS_CALL_FLAGS_NONE, 750, NULL, NULL);
+  if (reply == NULL) return FALSE;
+  gboolean owned = FALSE;
+  g_variant_get(reply, "(b)", &owned);
+  return owned;
+}
+
+static const gchar* telexmini_linux_backend() {
+  g_autofree gchar* ibus = g_find_program_in_path("ibus");
+  g_autofree gchar* fcitx = g_find_program_in_path("fcitx5");
+  if (fcitx != NULL && telexmini_bus_service_active("org.fcitx.Fcitx5"))
+    return "Fcitx5";
+  if (ibus != NULL && telexmini_bus_service_active("org.freedesktop.IBus"))
+    return "IBus";
+  const gchar* desktop = g_getenv("XDG_CURRENT_DESKTOP");
+  const gchar* modifiers = g_getenv("XMODIFIERS");
+  if (fcitx && modifiers && g_strrstr(modifiers, "fcitx")) return "Fcitx5";
+  if (desktop && g_strrstr(desktop, "GNOME") && ibus) return "IBus";
+  if (fcitx) return "Fcitx5";
+  if (ibus) return "IBus";
+  return "Unavailable";
+}
+
+// Verify the actual per-user Fcitx5 library against the one in this
+// package. This reports stale engines without reading any typed content.
+static gboolean telexmini_same_file(const gchar* a, const gchar* b) {
+  g_autofree gchar* left = NULL;
+  g_autofree gchar* right = NULL;
+  gsize leftSize = 0, rightSize = 0;
+  if (!g_file_get_contents(a, &left, &leftSize, NULL) ||
+      !g_file_get_contents(b, &right, &rightSize, NULL)) return FALSE;
+  return leftSize == rightSize &&
+      leftSize <= 4 * 1024 * 1024 &&
+      memcmp(left, right, leftSize) == 0;
+}
+
+static FlMethodResponse* telexmini_linux_setup_status() {
+  const gchar* home = g_get_home_dir();
+  g_autofree gchar* ibus = g_build_filename(
+      home, ".local", "share", "ibus", "component", "telexmini.xml", NULL);
+  g_autofree gchar* fcitx = g_build_filename(
+      home, ".local", "share", "fcitx5", "inputmethod", "telexmini.conf", NULL);
+  g_autofree gchar* source = telexmini_packaged_root();
+  const gboolean installedIbus = g_file_test(ibus, G_FILE_TEST_EXISTS);
+  const gboolean installedFcitx = g_file_test(fcitx, G_FILE_TEST_EXISTS);
+  g_autoptr(FlValue) value = fl_value_new_map();
+  fl_value_set_string_take(value, "canInstall", fl_value_new_bool(source != NULL));
+  fl_value_set_string_take(value, "ibusInstalled", fl_value_new_bool(installedIbus));
+  fl_value_set_string_take(value, "fcitxInstalled", fl_value_new_bool(installedFcitx));
+  fl_value_set_string_take(value, "installed", fl_value_new_bool(installedIbus || installedFcitx));
+  fl_value_set_string_take(value, "backend", fl_value_new_string(telexmini_linux_backend()));
+  const gboolean fromDebian = source && g_strcmp0(source, "/opt/telexmini") == 0;
+  const gboolean systemDebianInstalled = g_file_test(
+      "/usr/bin/telexmini", G_FILE_TEST_IS_EXECUTABLE);
+  fl_value_set_string_take(value, "systemPackage", fl_value_new_bool(fromDebian));
+  fl_value_set_string_take(value, "systemPackageInstalled",
+                           fl_value_new_bool(systemDebianInstalled));
+  if (source && installedFcitx) {
+    g_autofree gchar* expected = g_build_filename(
+      source, "build", "linux-native", "fcitx5", "telexmini.so", NULL);
+    g_autofree gchar* installed = g_build_filename(
+      home, ".local", "lib", "fcitx5", "telexmini.so", NULL);
+    fl_value_set_string_take(value, "engineMatches",
+      fl_value_new_bool(telexmini_same_file(expected, installed)));
+  }
+  return FL_METHOD_RESPONSE(fl_method_success_response_new(value));
+}
+
+static FlMethodResponse* telexmini_linux_install() {
+  if (geteuid() == 0) return FL_METHOD_RESPONSE(fl_method_error_response_new(
+      "ROOT_FORBIDDEN", "Use TelexMini as a normal desktop user.", NULL));
+  g_autofree gchar* root = telexmini_packaged_root();
+  if (root == NULL) return FL_METHOD_RESPONSE(fl_method_error_response_new(
+      "INSTALLER_MISSING", "Reopen the original TelexMini AppImage or .deb.", NULL));
+  if (g_strcmp0(telexmini_linux_backend(), "Unavailable") == 0)
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+      "NO_INPUT_FRAMEWORK", "Install IBus or Fcitx5 using your distribution's package manager.", NULL));
+  g_autofree gchar* script = g_build_filename(root, "tools", "install-linux-user.sh", NULL);
+  const gchar* mode = g_strcmp0(root, "/opt/telexmini") == 0 ? "engine-only" : "full";
+  gchar* argv[] = {(gchar*)"/bin/bash", script, (gchar*)"install", (gchar*)mode, NULL};
+  g_autofree gchar* out = NULL;
+  g_autofree gchar* err = NULL;
+  gint exit_status = -1;
+  g_autoptr(GError) error = NULL;
+  const gboolean ran = g_spawn_sync(root, argv, NULL, G_SPAWN_DEFAULT,
+                                     NULL, NULL, &out, &err, &exit_status, &error);
+  if (!ran || !g_spawn_check_wait_status(exit_status, NULL))
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+      "INSTALL_FAILED", error ? error->message :
+      (err && *err ? err : "Input source installation failed."), NULL));
+  return telexmini_linux_setup_status();
+}
+
+static FlMethodResponse* telexmini_linux_open_input_settings() {
+  const gchar* backend = telexmini_linux_backend();
+  const gchar* binary = g_strcmp0(backend, "Fcitx5") == 0
+      ? "fcitx5-configtool" : "gnome-control-center";
+  g_autofree gchar* found = g_find_program_in_path(binary);
+  if (found == NULL && g_strcmp0(backend, "IBus") == 0) {
+    binary = "ibus-setup";
+    found = g_find_program_in_path(binary);
+  }
+  if (found == NULL) return FL_METHOD_RESPONSE(fl_method_error_response_new(
+      "SETTINGS_UNAVAILABLE", "Open your desktop Keyboard / Input Sources settings.", NULL));
+  gchar* argv[] = {(gchar*)binary,
+      g_strcmp0(binary, "gnome-control-center") == 0 ? (gchar*)"keyboard" : NULL, NULL};
+  // Launch system settings with a CLEAN Qt environment. Flutter/AppImage may
+  // carry private library paths. Qt defaults to XCB on some Wayland desktops;
+  // in a pure Wayland session XCB can abort with QMessageLogger::fatal().
+  g_auto(GStrv) env = g_get_environ();
+  env = g_environ_unsetenv(env, "LD_LIBRARY_PATH");
+  env = g_environ_unsetenv(env, "QT_PLUGIN_PATH");
+  env = g_environ_unsetenv(env, "QT_QPA_PLATFORM_PLUGIN_PATH");
+  if (g_strcmp0(backend, "Fcitx5") == 0 &&
+      g_getenv("WAYLAND_DISPLAY") != NULL) {
+    env = g_environ_setenv(env, "QT_QPA_PLATFORM", "wayland", TRUE);
+  }
+  g_autoptr(GError) error = NULL;
+  if (!g_spawn_async(NULL, argv, env, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, &error))
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+      "SETTINGS_UNAVAILABLE", error->message, NULL));
+  return FL_METHOD_RESPONSE(fl_method_success_response_new(NULL));
+}
+
+static FlMethodResponse* telexmini_linux_restart_fcitx() {
+  if (g_strcmp0(telexmini_linux_backend(), "Fcitx5") != 0)
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+      "NOT_FCITX5", "Fcitx5 is not the active input framework.", NULL));
+  g_autofree gchar* binary = g_find_program_in_path("fcitx5");
+  if (binary == NULL) return FL_METHOD_RESPONSE(fl_method_error_response_new(
+      "FCITX5_MISSING", "Fcitx5 is not installed.", NULL));
+  // Only an explicit press of Restart Fcitx5 calls this method. Restart
+  // preserves the user's input-method group and never changes sources.
+  gchar* argv[] = {binary, (gchar*)"-r", (gchar*)"-d", NULL};
+  g_autofree gchar* stderr_text = NULL;
+  gint status = -1;
+  g_autoptr(GError) error = NULL;
+  g_auto(GStrv) env = g_get_environ();
+  env = g_environ_unsetenv(env, "LD_LIBRARY_PATH");
+  env = g_environ_unsetenv(env, "QT_PLUGIN_PATH");
+  env = g_environ_unsetenv(env, "QT_QPA_PLATFORM_PLUGIN_PATH");
+  if (!g_spawn_sync(NULL, argv, env, G_SPAWN_DEFAULT, NULL, NULL,
+                    NULL, &stderr_text, &status, &error) ||
+      !g_spawn_check_wait_status(status, NULL)) {
+    const gchar* message = error ? error->message :
+        (stderr_text && *stderr_text ? stderr_text : "Fcitx5 restart failed.");
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "FCITX5_RESTART_FAILED", message, NULL));
+  }
+  return FL_METHOD_RESPONSE(fl_method_success_response_new(NULL));
+}
+
 static FlMethodResponse* telexmini_handle_call(const gchar* method, FlValue* args) {
+  if (g_strcmp0(method, "linuxRestartFcitx5") == 0) return telexmini_linux_restart_fcitx();
+  if (g_strcmp0(method, "linuxSetupStatus") == 0) return telexmini_linux_setup_status();
+  if (g_strcmp0(method, "linuxInstallInput") == 0) return telexmini_linux_install();
+  if (g_strcmp0(method, "linuxOpenInputSettings") == 0) return telexmini_linux_open_input_settings();
   if (g_strcmp0(method, "getStatus") == 0) {
     g_autoptr(GKeyFile) key_file = telexmini_load_settings();
     g_autoptr(FlValue) status = fl_value_new_map();

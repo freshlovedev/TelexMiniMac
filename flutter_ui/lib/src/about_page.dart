@@ -230,8 +230,8 @@ class _AboutPageState extends State<AboutPage> {
                                     'Privacy and simple settings',
                                   ),
                                   c.t(
-                                    'Gõ và xử lý văn bản offline, không cần tài khoản; trên Windows bộ gõ chạy theo quyền người dùng, không yêu cầu UAC cho việc sử dụng thông thường.',
-                                    'Typing and text tools work offline, without an account. Normal Windows use runs under user privileges without an administrator prompt.',
+                                    'TelexMini xử lý phím gõ cục bộ, không truyền nội dung nhập lên máy chủ. macOS hiển thị cảnh báo quyền riêng tư chuẩn cho mọi bộ gõ bên thứ ba vì chúng cần nhận sự kiện phím để chuyển đổi văn bản. Trên Windows, sử dụng thông thường không cần quyền quản trị.',
+                                    'TelexMini processes typed keys locally and does not transmit typed content to a server. macOS shows its standard privacy notice for third-party input methods because they receive key events to convert text. Normal Windows use does not require administrator privileges.',
                                   ),
                                 ),
                                 _benefit(

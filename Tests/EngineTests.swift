@@ -338,6 +338,62 @@ import Foundation
                 if valid {passed+=1} else {failed+=1;print("FAIL randomized composition invariant")}
             }
         }
+        // Unmarked macOS IMK transport: committed edits replace only text
+        // TelexMini inserted at the unchanged caret. No marked-text underline.
+        let samples:[(String,String)] = [
+            ("tieengs","tiếng"),("ddang","đang"),("chayj","chạy"),
+            ("kieeru","kiểu"),("boons","bốn"),("nguowif","người")
+        ]
+        for (keys,expected) in samples {
+            let composer=TelexComposer()
+            var document="prefix "
+            var rendered="",caret=(document as NSString).length
+            var valid=true
+            for char in keys {
+                let existing=rendered
+                let selection=NSRange(location:caret,length:0)
+                let previous=existing.isEmpty ? nil : existing
+                guard let replace=DirectCommitPlan.range(
+                    rendered:existing,expectedCaret:existing.isEmpty ? nil : caret,
+                    selection:selection,previousText:previous) else {
+                    valid=false;break
+                }
+                _=composer.push(char)
+                document=(document as NSString).replacingCharacters(in:replace,with:composer.text)
+                rendered=composer.text
+                caret=(document as NSString).length
+            }
+            if valid && composer.text==expected && document=="prefix "+expected {passed+=1}
+            else {failed+=1;print("FAIL direct commit Telex \(keys)") }
+        }
+        let caret=NSRange(location:12,length:0)
+        let rejection:[(NSRange,String?)] = [
+            (NSRange(location:13,length:0),"tiếng"), // caret moved
+            (caret,"wrong"),                           // text changed externally
+            (NSRange(location:12,length:1),"tiếng"),  // user selected text
+            (caret,nil)                               // cannot inspect document
+        ]
+        for (selection,visible) in rejection {
+            if DirectCommitPlan.range(
+                rendered:"tiếng",expectedCaret:12,selection:selection,
+                previousText:visible)==nil {passed+=1}
+            else {failed+=1;print("FAIL direct commit edit guard")}
+        }
+        let unicode=DirectCommitPlan.range(
+            rendered:"😀",expectedCaret:7,
+            selection:NSRange(location:7,length:0),previousText:"😀")
+        if unicode==NSRange(location:5,length:2) {passed+=1}
+        else {failed+=1;print("FAIL direct commit UTF16 range")}
+        let normal=DirectCommitPlan.mutation(
+            old:"ti",new:"tie",replacement:NSRange(location:5,length:2),
+            selection:NSRange(location:7,length:0))
+        if normal.range==NSRange(location:7,length:0) && normal.inserted=="e" {passed+=1}
+        else {failed+=1;print("FAIL direct commit append-only input")}
+        let transformed=DirectCommitPlan.mutation(
+            old:"tie",new:"tiê",replacement:NSRange(location:5,length:3),
+            selection:NSRange(location:8,length:0))
+        if transformed.range==NSRange(location:5,length:3) && transformed.inserted=="tiê" {passed+=1}
+        else {failed+=1;print("FAIL direct commit Telex replacement")}
         print("Passed \(passed), failed \(failed), vocabulary \(TelexComposer.english.count)")
         if failed != 0 { exit(1) }
     }

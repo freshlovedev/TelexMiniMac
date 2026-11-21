@@ -320,9 +320,19 @@ class _HeroMode extends StatelessWidget {
               width: 265,
               height: 42,
               child: FilledButton(
-                onPressed: () => controller.setVietnameseEnabled(
-                  !controller.vietnameseEnabled,
-                ),
+                onPressed: () async {
+                  final switched = await controller.setVietnameseEnabled(
+                    !controller.vietnameseEnabled,
+                  );
+                  if (!switched && context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(controller.t(
+                        'macOS chưa bật mode V/E. Hãy thêm mode trong Keyboard → Text Input.',
+                        'macOS has not enabled this V/E mode. Add it in Keyboard → Text Input.',
+                      ))),
+                    );
+                  }
+                },
                 style: FilledButton.styleFrom(
                   backgroundColor: const Color(0xFFE3FFF9),
                   foregroundColor: const Color(0xFF06474A),

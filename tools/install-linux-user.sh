@@ -4,6 +4,8 @@
 set -euo pipefail
 
 ACTION="${1:-install}"
+MODE="${2:-full}"
+case "$MODE" in full|engine-only) ;; *) echo "Expected full|engine-only" >&2; exit 2;; esac
 case "$ACTION" in install|uninstall) ;; *)
   echo "Usage: $0 install|uninstall" >&2
   exit 2
@@ -31,10 +33,11 @@ if [[ "$ACTION" == uninstall ]]; then
   # Never delete user dictionaries or the selected OS input source.
   for file in \
     "$LIBEXEC_HOME/telexmini-ibus" "$LIBEXEC_HOME/telexmini-ibus-bin" \
-    "$IBUS_DIR/telexmini.xml" "$LIB_HOME/libtelexmini.so" \
+    "$IBUS_DIR/telexmini.xml" "$LIB_HOME/telexmini.so" "$LIB_HOME/libtelexmini.so" \
     "$F5_DIR/addon/telexmini.conf" "$F5_DIR/inputmethod/telexmini.conf" \
     "$BIN_HOME/telexmini" "$ENV_FILE" \
-    "$DATA_HOME/applications/telexmini.desktop" "$AUTOSTART"; do
+    "$DATA_HOME/applications/telexmini.desktop" "$AUTOSTART" \
+    "$DATA_HOME/icons/hicolor/256x256/apps/telexmini.png"; do
     rm -f "$file"
   done
   if [[ -f "$PIDFILE" ]]; then
@@ -57,17 +60,25 @@ FCITX="$ROOT/build/linux-native/fcitx5"
 test -x "$APP/telexmini"
 test -x "$IBUS/telexmini-ibus"
 test -f "$IBUS/telexmini.xml"
-test -f "$FCITX/libtelexmini.so"
+test -f "$FCITX/telexmini.so"
 test -f "$ROOT/Resources/english-core.txt"
+ICON="$APP/share/icons/hicolor/256x256/apps/telexmini.png"
+test -f "$ICON"
 
 mkdir -p "$LIBEXEC_HOME" "$BIN_HOME" "$IBUS_DIR" "$LIB_HOME" \
   "$F5_DIR/addon" "$F5_DIR/inputmethod" \
   "$DATA_HOME/telexmini" "$DATA_HOME/applications" \
+  "$DATA_HOME/icons/hicolor/256x256/apps" \
   "$CONFIG_HOME/autostart" "$HOME/.config/environment.d" \
   "$HOME/.cache" "$(dirname "$APP_HOME")"
 
+# A .deb already owns /opt/telexmini and its system launcher. Install only the
+# user input engines there; do not shadow apt updates with an older local GUI.
+# AppImage uses full mode: create a stable user GUI + application launcher.
 # Stage in the same filesystem and atomically swap the installed bundle.
 # The old executable can remain mapped while its directory is renamed.
+BACKUP=""
+if [[ "$MODE" == full ]]; then
 STAGE="$(mktemp -d "$(dirname "$APP_HOME")/.telexmini-stage.XXXXXXXX")"
 BACKUP=""
 cleanup() {
@@ -85,16 +96,21 @@ if ! mv "$STAGE" "$APP_HOME"; then
   exit 1
 fi
 
+fi
+
 # Never overwrite an executable or shared library which is currently mapped.
 TMP_IBUS="$(mktemp "$LIBEXEC_HOME/.telexmini-ibus.XXXXXXXX")"
 install -m 755 "$IBUS/telexmini-ibus" "$TMP_IBUS"
 mv -f "$TMP_IBUS" "$LIBEXEC_HOME/telexmini-ibus-bin"
 TMP_FCITX="$(mktemp "$LIB_HOME/.telexmini-fcitx.XXXXXXXX")"
-install -m 644 "$FCITX/libtelexmini.so" "$TMP_FCITX"
-mv -f "$TMP_FCITX" "$LIB_HOME/libtelexmini.so"
+install -m 644 "$FCITX/telexmini.so" "$TMP_FCITX"
+mv -f "$TMP_FCITX" "$LIB_HOME/telexmini.so"
+# Remove obsolete wrongly prefixed addon from older RC releases.
+rm -f "$LIB_HOME/libtelexmini.so"
 install -m 644 "$ROOT/linux_ime/fcitx5/telexmini-addon.conf" "$F5_DIR/addon/telexmini.conf"
 install -m 644 "$ROOT/linux_ime/fcitx5/telexmini.conf" "$F5_DIR/inputmethod/telexmini.conf"
 install -m 644 "$ROOT/Resources/english-core.txt" "$DATA_HOME/telexmini/english-core.txt"
+install -m 644 "$ICON" "$DATA_HOME/icons/hicolor/256x256/apps/telexmini.png"
 
 cat > "$LIBEXEC_HOME/telexmini-ibus" <<WRAPPER
 #!/bin/sh
@@ -107,11 +123,18 @@ sed "s|<exec>.*</exec>|<exec>$LIBEXEC_HOME/telexmini-ibus --ibus</exec>|" \
 
 SYS_LIB="/usr/lib/$(gcc -dumpmachine)/fcitx5"
 printf 'FCITX_ADDON_DIRS=%s:%s\n' "$LIB_HOME" "$SYS_LIB" > "$ENV_FILE"
-cat > "$BIN_HOME/telexmini" <<WRAPPER
+if [[ "$MODE" == full ]]; then
+  cat > "$BIN_HOME/telexmini" <<WRAPPER
 #!/bin/sh
+# The system Debian package takes precedence when installed later.
+# Without the .deb, this launcher keeps using its AppImage copy.
+if [ -x /usr/bin/telexmini ]; then
+  exec /usr/bin/telexmini "\$@"
+fi
 exec "$APP_HOME/telexmini" "\$@"
 WRAPPER
-chmod 755 "$BIN_HOME/telexmini"
+  chmod 755 "$BIN_HOME/telexmini"
+fi
 
 # Respect the user's explicit autostart preference; default OFF.
 PREF="$CONFIG_HOME/telexmini/preferences.ini"
@@ -137,15 +160,44 @@ if [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" && -n "${XDG_RUNTIME_DIR:-}" ]]; then
   fi
 fi
 
-cat > "$DATA_HOME/applications/telexmini.desktop" <<DESKTOP
+# When a user previously installed AppImage, its ~/.local launcher shadows
+# the .deb entry. Preserve the old app as rollback but direct the existing
+# user launcher to the new system package after the user installs the engine.
+if [[ "$MODE" == engine-only && -x /usr/bin/telexmini &&
+      -f "$BIN_HOME/telexmini" && -x "$APP_HOME/telexmini" ]] &&
+   grep -Fq "$APP_HOME/telexmini" "$BIN_HOME/telexmini"; then
+  LAUNCH_BACKUP="$HOME/.cache/telexmini-launcher-before-deb.$(date +%Y%m%d%H%M%S)"
+  cp -p "$BIN_HOME/telexmini" "$LAUNCH_BACKUP"
+  cat > "$BIN_HOME/telexmini" <<WRAPPER
+#!/bin/sh
+if [ -x /usr/bin/telexmini ]; then
+  exec /usr/bin/telexmini "\$@"
+fi
+exec "$APP_HOME/telexmini" "\$@"
+WRAPPER
+  chmod 755 "$BIN_HOME/telexmini"
+  echo "USER_APPIMAGE_LAUNCHER_MIGRATED=YES"
+  echo "USER_LAUNCHER_BACKUP=$LAUNCH_BACKUP"
+fi
+
+if [[ "$MODE" == full ]]; then
+  cat > "$DATA_HOME/applications/telexmini.desktop" <<DESKTOP
 [Desktop Entry]
 Name=TelexMini
 Exec=$BIN_HOME/telexmini
 Type=Application
 Terminal=false
-Icon=input-keyboard
+Icon=telexmini
 Categories=Utility;
 DESKTOP
+fi
+
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+  gtk-update-icon-cache -f "$DATA_HOME/icons/hicolor" >/dev/null 2>&1 || true
+fi
+if command -v update-desktop-database >/dev/null 2>&1; then
+  update-desktop-database "$DATA_HOME/applications" >/dev/null 2>&1 || true
+fi
 
 if [[ -n "$BACKUP" && -d "$BACKUP" ]]; then rm -rf "$BACKUP"; fi
 echo "USER_ONLY_TELEXMINI_INSTALL=PASS"

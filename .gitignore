@@ -117,3 +117,63 @@ __pycache__/
 *.tar.gz
 
 # This repository lives inside ExampleDesign, but its own .git remains local.
+
+# ---------------------------------------------------------------------------
+# Cross-platform build products (source assets such as .ico and .tiff ARE kept)
+# ---------------------------------------------------------------------------
+*.AppImage
+*.appimage
+*.deb
+*.rpm
+*.snap
+*.flatpak
+*.so
+*.dylib
+*.a
+*.o
+*.d
+*.core
+core.[0-9]*
+*.crash
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+compile_commands.json
+/windows/build/
+/windows/dist/
+/windows/native_engine/build/
+/linux_ime/build/
+/flutter_ui/.dart_tool/
+/flutter_ui/.flutter-plugins
+/flutter_ui/.flutter-plugins-dependencies
+/flutter_ui/.packages
+/node_modules/
+coverage/
+.nyc_output/
+.pytest_cache/
+.mypy_cache/
+.venv/
+venv/
+.direnv/
+.cache/
+
+# Release credentials, per-machine overrides and downloaded signing backups
+*.asc
+*.kdbx
+*.sqlite-wal
+*.sqlite-shm
+*.db-wal
+*.db-shm
+.netrc
+.npmrc
+.envrc
+*.xcactivitylog
+*.profraw
+*.profdata
+
+# Unrelated CircleVista/FolioTube working screenshots that were temporarily
+# saved in the TelexMini repository root; never publish another app's assets.
+/.circlevista-*
+/.folio-*
+/design/FolioTube-*
+/design/foliotube-*

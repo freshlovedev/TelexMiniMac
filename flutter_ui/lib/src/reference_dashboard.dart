@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import 'controller.dart';
+import 'linux_setup_card.dart';
 import 'widgets.dart';
 
 class ReferenceDashboard extends StatelessWidget {
@@ -22,6 +23,10 @@ class ReferenceDashboard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (Platform.isLinux) ...[
+              LinuxSetupCard(controller: controller),
+              const SizedBox(height: 12),
+            ],
             _modeBar(context),
             const SizedBox(height: 10),
             _priorityPicker(),
@@ -214,8 +219,8 @@ class ReferenceDashboard extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              _modeOption('V', controller.t('Tiếng Việt', 'Vietnamese'), true),
-              _modeOption('E', 'English', false),
+              _modeOption(context, 'V', controller.t('Tiếng Việt', 'Vietnamese'), true),
+              _modeOption(context, 'E', 'English', false),
             ],
           ),
         ),
@@ -249,11 +254,21 @@ class ReferenceDashboard extends StatelessWidget {
     ),
   );
 
-  Widget _modeOption(String initial, String label, bool vietnamese) {
+  Widget _modeOption(BuildContext context, String initial, String label, bool vietnamese) {
     final selected = controller.vietnameseEnabled == vietnamese;
     return InkWell(
       borderRadius: BorderRadius.circular(28),
-      onTap: () => controller.setVietnameseEnabled(vietnamese),
+      onTap: () async {
+        final switched = await controller.setVietnameseEnabled(vietnamese);
+        if (!switched && context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(controller.t(
+              'macOS chưa bật mode V/E. Hãy thêm mode trong Keyboard → Text Input.',
+              'macOS has not enabled this V/E mode. Add it in Keyboard → Text Input.',
+            ))),
+          );
+        }
+      },
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
         decoration: BoxDecoration(

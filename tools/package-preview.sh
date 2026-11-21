@@ -9,7 +9,6 @@ trap 'rm -rf "$WORK"' EXIT
 STAGE="$WORK/TelexMini-macOS-Preview"
 mkdir -p "$STAGE"
 ditto "$ROOT/build/TelexMini.app" "$STAGE/TelexMini.app"
-ditto "$ROOT/build/TelexMini Settings.app" "$STAGE/TelexMini Settings.app"
 cp "$ROOT/MACOS-README.md" "$STAGE/README-Preview.txt"
 ZIP="$DIST/TelexMini-macOS-preview.zip"
 rm -f "$ZIP"

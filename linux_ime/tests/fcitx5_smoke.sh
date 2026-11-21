@@ -16,8 +16,8 @@ if fcitx5-remote --check >/dev/null 2>&1; then
 fi
 cmake --install "$BUILD/fcitx5" --prefix "$STAGE" >/dev/null
 test -f "$STAGE/share/fcitx5/addon/telexmini.conf"
-test -f "$STAGE/lib/$(gcc -dumpmachine | sed 's/-gnu$//')/fcitx5/libtelexmini.so" ||
-  find "$STAGE/lib" -name libtelexmini.so | grep -q .
+test -f "$STAGE/lib/$(gcc -dumpmachine | sed 's/-gnu$//')/fcitx5/telexmini.so" ||
+  find "$STAGE/lib" -name telexmini.so | grep -q .
 # Set up a private input-method group, not ~/.config/fcitx5.
 cat > "$CONFIG/fcitx5/profile" <<'PROFILE'
 [Groups/0]
@@ -33,7 +33,7 @@ Layout=
 [GroupOrder]
 0=Default
 PROFILE
-ADDON_LIB="$(dirname "$(find "$STAGE/lib" -name libtelexmini.so -print -quit)")"
+ADDON_LIB="$(dirname "$(find "$STAGE/lib" -name telexmini.so -print -quit)")"
 SYSTEM_LIB="$(dirname "$(find /usr/lib -name libdbus.so -path '*/fcitx5/*' -print -quit)")"
 if [[ -z "$SYSTEM_LIB" || -z "$ADDON_LIB" ]]; then
   echo "Fcitx5 libraries are unavailable" >&2

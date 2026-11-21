@@ -15,18 +15,13 @@ $Archive = Join-Path (Join-Path $Root 'build') ($ReleaseFolderName+'.zip')
 $TempEngine = Join-Path $Root 'build\TelexMini-Native-Checked.exe'
 New-Item -ItemType Directory -Force -Path (Join-Path $Root 'build') | Out-Null
 
-# Generate the same geometric bilingual-switch brand icon used in the Flutter UI.
-$NewIcon = Join-Path $Root 'Resources\TelexMini-New-Icon.png'
-if (Test-Path -LiteralPath $NewIcon) {
-    Copy-Item -LiteralPath $NewIcon -Destination (Join-Path $FlutterRoot 'Resources\TelexMini-Icon-Teal.png') -Force
-    New-Item -ItemType Directory -Force -Path (Join-Path $App 'assets') | Out-Null
-    Copy-Item -LiteralPath $NewIcon -Destination (Join-Path $App 'assets\telexmini-icon.png') -Force
-} else {
-    & (Join-Path $Root 'render-brand-icon.ps1') -OutputPath (Join-Path $FlutterRoot 'Resources\TelexMini-Icon-Teal.png')
+# Selected TelexMini brand #2 is the only source of application icons.
+# Keep the tray V/E badges separate; never regenerate the obsolete teal icon.
+& (Join-Path $Root 'prepare-brand-icon.ps1')
+if (-not (Test-Path -LiteralPath (Join-Path $Root 'Resources\TelexMini-Brand-Master.png'))) {
+    throw 'TelexMini brand #2 master missing.'
 }
-if (-not (Test-Path -LiteralPath (Join-Path $Root 'Resources\TelexMini-Icon-Teal.png'))) { throw 'Brand artwork generation failed.' }
-& (Join-Path $Root 'make-icon.ps1') -SourcePath (Join-Path $Root 'Resources\TelexMini-Icon-Teal.png') -OutputPath (Join-Path $FlutterRoot 'flutter_ui\windows\runner\resources\app_icon.ico')
-if (-not (Test-Path -LiteralPath (Join-Path $Root 'flutter_ui\windows\runner\resources\app_icon.ico'))) { throw 'Flutter executable icon generation failed.' }
+if (-not (Test-Path -LiteralPath (Join-Path $FlutterRoot 'flutter_ui\windows\runner\resources\app_icon.ico'))) { throw 'Flutter executable icon generation failed.' }
 
 if (-not (Test-Path -LiteralPath $FlutterExecutable)) {
     $flutter = Get-Command flutter -ErrorAction SilentlyContinue

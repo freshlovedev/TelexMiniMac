@@ -125,7 +125,11 @@ namespace TelexMini
             tray.MouseClick+=delegate(object sender, MouseEventArgs e) {
                 if(e.Button==MouseButtons.Left) OpenSharedUiOrFallback();
             };
-            tray.MouseDoubleClick+=delegate { OpenSharedUiOrFallback(); };
+            // A right double-click must never open settings. Reserve opening for
+            // left click; right click is exclusively the Windows tray context menu.
+            tray.MouseDoubleClick+=delegate(object sender,MouseEventArgs e) {
+                if(e.Button==MouseButtons.Left) OpenSharedUiOrFallback();
+            };
             toggle.Click+=delegate { Toggle(); };
             hide.Click+=delegate { WindowState=FormWindowState.Normal; Hide(); };
             exit.Click+=delegate { Close(); };

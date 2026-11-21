@@ -2,13 +2,14 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP="$ROOT/flutter_ui"
-OUT="$APP/build/macos/Build/Products/Release/TelexMini Settings.app"
+OUT="$APP/build/macos/Build/Products/Release/TelexMini.app"
 
 cd "$APP"
 flutter pub get
 flutter analyze
 flutter test --reporter expanded
 flutter build macos --release
+rm -rf "$APP/build/macos/Build/Products/Release/TelexMini Settings.app"
 
 if [[ ! -d "$OUT" ]]; then
   echo "ERROR: Flutter macOS app bundle not found: $OUT" >&2

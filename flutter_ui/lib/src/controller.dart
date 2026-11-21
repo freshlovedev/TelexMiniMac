@@ -72,6 +72,7 @@ class AppController extends ChangeNotifier {
   bool autoStart = false;
   bool portableMode = false;
   bool nativeConnected = false;
+  bool? inputSourceRegistered;
 
   String inputMethod = 'Telex';
   String languagePriority = 'Balanced';
@@ -218,6 +219,7 @@ class AppController extends ChangeNotifier {
             status['vietnameseEnabled'] as bool? ?? vietnameseEnabled;
         automaticMode = status['automaticMode'] as bool? ?? automaticMode;
         autoStart = status['autoStart'] as bool? ?? autoStart;
+        inputSourceRegistered = status['inputSourceRegistered'] as bool?;
         final priority = status['languagePriority'] as String?;
         if (priority != null && languagePriorities.contains(priority)) {
           languagePriority = priority;
@@ -486,7 +488,9 @@ class AppController extends ChangeNotifier {
     await save();
   }
 
-  Future<void> setVietnameseEnabled(bool value) async {
+  Future<bool> setVietnameseEnabled(bool value) async {
+    if (_changingMode) return false;
+    final previous = vietnameseEnabled;
     _changingMode = true;
     vietnameseEnabled = value;
     notifyListeners();
@@ -496,13 +500,20 @@ class AppController extends ChangeNotifier {
       });
       nativeConnected = true;
     } on MissingPluginException {
+      // Non-native preview and widget-test environments retain local mode.
       nativeConnected = false;
     } on PlatformException {
+      // On macOS, an E/V mode may not be enabled by the system yet.
+      // Never tell the user that the mode switched when TIS rejected it.
+      vietnameseEnabled = previous;
       nativeConnected = false;
+      notifyListeners();
+      return false;
     } finally {
       _changingMode = false;
     }
     await save();
+    return true;
   }
 
   Future<void> setPage(AppPage value) async {

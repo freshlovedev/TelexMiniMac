@@ -130,6 +130,7 @@ namespace TelexMini
         volatile bool enabled;
         volatile Snapshot current=new Snapshot(IntPtr.Zero,IntPtr.Zero,0,InputContextKind.Checking,0);
         int revision;
+        int requestPending;
         int accessibilityQueries;
         internal int AccessibilityQueries { get { return Volatile.Read(ref accessibilityQueries); } }
         uint lastProcess;
@@ -160,8 +161,13 @@ namespace TelexMini
         }
         internal void RequestCheck() {
             if(stopped || !enabled) return;
-            Interlocked.Increment(ref revision);
-            wake.Set();
+            // UIAutomation and WinEvent can both report the same focus transition
+            // many times per second. Keep a single outstanding classification
+            // instead of invalidating it and allocating COM objects for each event.
+            if(Interlocked.Exchange(ref requestPending,1)==0) {
+                Interlocked.Increment(ref revision);
+                wake.Set();
+            }
         }
         internal static bool SameStableFocus(Snapshot a,Snapshot b) {
             if(a==null || b==null || a.Kind!=b.Kind ||
@@ -304,7 +310,13 @@ namespace TelexMini
                     }
                     // Foreground/UIA events wake immediately; less idle polling.
                     // The longer fallback still catches providers that lose events.
-                    Refresh(); wake.WaitOne(500);
+                    // Clear the pending flag BEFORE querying UIA. A new focus
+                    // event during the query must increment revision and wake
+                    // the worker again, otherwise a browser password-field
+                    // transition inside one HWND could be missed.
+                    Interlocked.Exchange(ref requestPending,0);
+                    Refresh();
+                    wake.WaitOne(500);
                 }
             } finally {
                 if(subscribed) {

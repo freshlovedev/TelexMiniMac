@@ -7,6 +7,7 @@
 #include <fcitx/userinterfacemanager.h>
 #include <fcitx-utils/keysym.h>
 #include "c_api.h"
+#include "direct_edit.h"
 #include <cstdlib>
 #include <fstream>
 #include <filesystem>
@@ -184,7 +185,7 @@ class Composition : public fcitx::InputContextProperty {
         (literalMode() && snippets_enabled_
           ? tm_raw(composer_) : tm_text(composer_)) : nullptr;
     const std::string text = composed ? composed : "";
-    if (!text.empty()) {
+    if (!text.empty() && !directWord_) {
       if (context_->capabilityFlags().test(fcitx::CapabilityFlag::Preedit)) {
         panel.setClientPreedit(fcitx::Text(text));
       } else {
@@ -225,20 +226,42 @@ class Composition : public fcitx::InputContextProperty {
     replaceMacro(expanded,"\\t","\t");
     return expanded;
   }
+  // Fcitx5 knows which text TelexMini committed. Direct input uses one
+  // transport for BOTH deletion and insertion, never forwarded Backspace keys.
+  // Every deletion is clamped to the exact word emitted by this engine.
+  void commitDirect(const std::string& next) {
+    const auto edit = telexmini::directEdit(committed_, next);
+    if (edit.deleteCount) {
+      context_->deleteSurroundingText(-static_cast<int>(edit.deleteCount),
+                                      edit.deleteCount);
+    }
+    if (!edit.insert.empty()) context_->commitString(edit.insert);
+    committed_ = next;
+  }
+  void clearDirect() {
+    directWord_ = false;
+    committed_.clear();
+  }
   void commit() {
     if (composer_ && hasComposition(composer_)) {
       const std::string raw=tm_raw(composer_);
       const char* final = tm_finish(composer_);
       const std::string expanded=snippetFor(raw);
-      if(!expanded.empty())context_->commitString(expanded);
-      else if (literalMode()) context_->commitString(raw);
-      else if (final && *final) context_->commitString(final);
+      const std::string value = !expanded.empty() ? expanded :
+        literalMode() ? raw : (final ? std::string(final) : std::string());
+      if (directWord_) {
+        commitDirect(value);
+      } else if (!value.empty()) {
+        context_->commitString(value);
+      }
     }
     if (composer_) tm_reset(composer_);
+    clearDirect();
     refresh();
   }
   void reset() {
     if (composer_) tm_reset(composer_);
+    clearDirect();
     refresh();
   }
   void keyEvent(fcitx::KeyEvent& event) {
@@ -250,6 +273,13 @@ class Composition : public fcitx::InputContextProperty {
       return;
     }
     maybeReload();
+    // A user selection replaces the current editing target. Never retract
+    // characters from the previously committed word across that selection.
+    const auto& surrounding = context_->surroundingText();
+    if (directWord_ && surrounding.isValid() &&
+        surrounding.cursor() != surrounding.anchor()) {
+      reset(); // leaves previously committed text untouched
+    }
     if (last_program_ != context_->program()) {
       if (hasComposition(composer_)) commit();
       applyProfile();
@@ -266,6 +296,8 @@ class Composition : public fcitx::InputContextProperty {
     const auto sym = static_cast<uint32_t>(key.sym());
     if (sym == FcitxKey_BackSpace && hasComposition(composer_)) {
       tm_backspace(composer_);
+      if (directWord_) commitDirect(tm_text(composer_));
+      if (!hasComposition(composer_)) clearDirect();
       refresh();
       event.filterAndAccept();
       return;
@@ -278,7 +310,20 @@ class Composition : public fcitx::InputContextProperty {
     if ((sym >= 'a' && sym <= 'z') || (sym >= 'A' && sym <= 'Z') ||
         (vni_ && sym >= '1' && sym <= '9')) {
       if (std::string_view(tm_raw(composer_)).size() >= 63) commit();
+      if (!hasComposition(composer_)) {
+        const auto flags = context_->capabilityFlags();
+        // Direct Commit is safe for text frontends with delete-surrounding
+        // support. XIM/unknown clients keep preedit as a compatibility fallback.
+        directWord_ = context_->hasFocus() &&
+            flags.test(fcitx::CapabilityFlag::SurroundingText);
+        committed_.clear();
+      }
       tm_push(composer_, sym);
+      if (directWord_) {
+        const char* output = literalMode() && snippets_enabled_
+            ? tm_raw(composer_) : tm_text(composer_);
+        commitDirect(output ? std::string(output) : std::string());
+      }
       refresh();
       event.filterAndAccept();
       return;
@@ -300,6 +345,8 @@ class Composition : public fcitx::InputContextProperty {
   bool terminal_english_ = false;
   std::string last_program_;
   std::string profile_mode_ = "Default";
+  std::string committed_;
+  bool directWord_ = false;
   std::unordered_map<std::string,std::string> snippets_;
   std::unordered_map<std::string,std::string> profiles_;
   int watch_fd_ = -1;

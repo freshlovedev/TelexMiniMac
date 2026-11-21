@@ -3,22 +3,54 @@
 <plist version="1.0"><dict>
 <key>CFBundleDevelopmentRegion</key><string>vi</string>
 <key>CFBundleExecutable</key><string>TelexMiniInput</string>
-<key>CFBundleIdentifier</key><string>com.telexmini.mac.input</string>
+<key>CFBundleIdentifier</key><string>com.telexmini.inputmethod.vietnamese</string>
 <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 <key>CFBundleName</key><string>TelexMini</string>
-<key>CFBundleDisplayName</key><string>TelexMini Vietnamese</string>
+<key>CFBundleDisplayName</key><string>TelexMini</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.0.0</string>
-<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleSignature</key><string>????</string>
+<key>CFBundleShortVersionString</key><string>1.0.1</string>
+<key>CFBundleVersion</key><string>4</string>
 <key>CFBundleSupportedPlatforms</key><array><string>MacOSX</string></array>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>LSBackgroundOnly</key><true/>
 <key>LSUIElement</key><true/>
 <key>NSPrincipalClass</key><string>NSApplication</string>
-<key>InputMethodConnectionName</key><string>TelexMini_Connection</string>
+<key>NSSupportsSuddenTermination</key><true/>
+<key>InputMethodConnectionName</key><string>com.telexmini.inputmethod.vietnamese_Connection</string>
 <key>InputMethodServerControllerClass</key><string>TelexInputController</string>
 <key>InputMethodServerDelegateClass</key><string>TelexInputController</string>
+<key>TISInputSourceID</key><string>com.telexmini.inputmethod.vietnamese.vi</string>
 <key>TISIntendedLanguage</key><string>vi</string>
 <key>tsInputMethodCharacterRepertoireKey</key><array><string>Latn</string></array>
-<key>tsInputMethodIconFileKey</key><string>TelexMini.icns</string>
+<key>tsInputMethodIconFileKey</key><string>TelexMini-Menu-V.tiff</string>
+<key>TISIconIsTemplate</key><true/>
+<key>ComponentInputModeDict</key><dict>
+  <key>tsInputModeListKey</key><dict>
+    <key>com.telexmini.inputmethod.vietnamese.vi</key><dict>
+      <key>TISInputSourceID</key><string>com.telexmini.inputmethod.vietnamese.vi</string>
+      <key>TISIntendedLanguage</key><string>vi</string>
+      <key>tsInputModeDefaultStateKey</key><true/>
+      <key>tsInputModeIsVisibleKey</key><true/>
+      <key>tsInputModeMenuIconFileKey</key><string>TelexMini-Menu-V.tiff</string>
+      <key>tsInputModePaletteIconFileKey</key><string>TelexMini-Menu-V.tiff</string>
+      <key>tsInputModePrimaryInScriptKey</key><true/>
+      <key>tsInputModeScriptKey</key><string>smRoman</string>
+    </dict>
+    <key>com.telexmini.inputmethod.vietnamese.en</key><dict>
+      <key>TISInputSourceID</key><string>com.telexmini.inputmethod.vietnamese.en</string>
+      <key>TISIntendedLanguage</key><string>en</string>
+      <key>tsInputModeDefaultStateKey</key><true/>
+      <key>tsInputModeIsVisibleKey</key><true/>
+      <key>tsInputModeMenuIconFileKey</key><string>TelexMini-Menu-E.tiff</string>
+      <key>tsInputModePaletteIconFileKey</key><string>TelexMini-Menu-E.tiff</string>
+      <key>tsInputModePrimaryInScriptKey</key><false/>
+      <key>tsInputModeScriptKey</key><string>smRoman</string>
+    </dict>
+  </dict>
+  <key>tsVisibleInputModeOrderedArrayKey</key><array>
+    <string>com.telexmini.inputmethod.vietnamese.vi</string>
+    <string>com.telexmini.inputmethod.vietnamese.en</string>
+  </array>
+</dict>
 </dict></plist>
