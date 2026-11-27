@@ -230,6 +230,8 @@ namespace TelexMini
         internal InputContextKind GetKind(IntPtr window,IntPtr focus,uint processId) {
             if(window==IntPtr.Zero || focus==IntPtr.Zero || processId==0)
                 return InputContextKind.Checking;
+            if(IsNativePassword(focus)) return InputContextKind.Password;
+            if(IsStandardNativeEdit(focus)) return InputContextKind.Text;
             Snapshot snapshot=current;
             // Reuse metadata for the same exact control and process. A changed
             // control must be reclassified asynchronously before typing.
@@ -245,6 +247,14 @@ namespace TelexMini
         [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window,out uint process);
         [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr window,StringBuilder name,int count);
         [DllImport("user32.dll",EntryPoint="GetWindowLongW")] static extern int GetWindowLong(IntPtr window,int index);
+        internal static bool IsStandardNativeEdit(IntPtr focus) {
+            if(focus==IntPtr.Zero) return false;
+            var name=new StringBuilder(128); GetClassName(focus,name,name.Capacity);
+            string value=name.ToString();
+            // Only genuine Win32/WinForms edit controls, not browser or custom HWNDs.
+            return value.Equals("Edit",StringComparison.OrdinalIgnoreCase) ||
+                   value.StartsWith("WindowsForms10.EDIT.",StringComparison.OrdinalIgnoreCase);
+        }
         internal static bool IsNativePassword(IntPtr focus) {
             if(focus==IntPtr.Zero) return false;
             var name=new StringBuilder(128); GetClassName(focus,name,name.Capacity);
@@ -259,7 +269,7 @@ namespace TelexMini
             uint pid=0; GetWindowThreadProcessId(window,out pid);
             Snapshot cached=current;
             // Avoid re-querying UI Automation every 750 ms for an unchanged field.
-            if(SnapshotMatches(cached,window,focus,pid,version)) return;
+            if(SnapshotMatches(cached,window,focus,pid,version) && (cached.Kind!=InputContextKind.Unavailable || unchecked(Environment.TickCount-cached.Tick)<1000)) return;
             InputContextKind kind=InputContextKind.Unavailable;
             int[] focusRuntimeId=null;
             try {
@@ -268,6 +278,7 @@ namespace TelexMini
                     lastProcess=pid;
                 }
                 if(IsNativePassword(focus)) kind=InputContextKind.Password;
+                else if(IsStandardNativeEdit(focus)) kind=InputContextKind.Text;
                 else if(ContextPolicy.ShouldYieldKeys(processName) || ContextPolicy.IsTerminal(processName)) kind=InputContextKind.Terminal;
                 else {
                     if(!enabled || stopped) return;

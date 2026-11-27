@@ -123,12 +123,7 @@ namespace TelexMini
             menu.Opening+=delegate { TrayMenuStyle.ApplyTheme(menu,UserPreferences.Bool("DarkTheme",false)); };
             tray=new NotifyIcon { Icon=vietIcon, Text=UiText.T("Telex Mini — Tiếng Việt"), ContextMenuStrip=menu, Visible=true };
             tray.MouseClick+=delegate(object sender, MouseEventArgs e) {
-                if(e.Button==MouseButtons.Left) OpenSharedUiOrFallback();
-            };
-            // A right double-click must never open settings. Reserve opening for
-            // left click; right click is exclusively the Windows tray context menu.
-            tray.MouseDoubleClick+=delegate(object sender,MouseEventArgs e) {
-                if(e.Button==MouseButtons.Left) OpenSharedUiOrFallback();
+                if(e.Button==MouseButtons.Left) Toggle();
             };
             toggle.Click+=delegate { Toggle(); };
             hide.Click+=delegate { WindowState=FormWindowState.Normal; Hide(); };
@@ -418,7 +413,7 @@ namespace TelexMini
             toggle.BackColor=chrome!=null ? Color.FromArgb(226,255,246) :
                 (v ? Color.FromArgb(18,122,86) : Color.FromArgb(79,91,110));
             toggle.ForeColor=chrome!=null ? Color.FromArgb(9,79,75) : Color.White;
-            tray.Icon=v ? vietIcon : englishIcon;
+            tray.Icon=(!pause && keyboard.Enabled && kind!=InputContextKind.Password && !(keyboard.AutoEnglish && kind==InputContextKind.Terminal)) ? vietIcon : englishIcon;
             // Keep the window/taskbar identity constant. Only the existing
             // NotifyIcon switches V/E; never create another shell tray item
             // or swap the HWND/taskbar icon on each language change.
